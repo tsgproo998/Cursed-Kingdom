@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cursed Kingdom</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#160f22">
+<meta name="claude:search" content="A dark fantasy idle tower defense game. Your gothic castle fires at waves of demons while you buy upgrades, and a boss arrives every 10 waves. Progress is saved in the browser.">
+<link href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@600&family=Alegreya:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head><body><main>
+<h1>Cursed Kingdom</h1>
+<div class="slab top"><div><strong id="gold"></strong>Gold</div><div><strong id="wave"></strong>Wave · <span id="best"></span></div><div><strong id="souls"></strong>Souls</div></div>
+<div id="stage"><canvas id="c" aria-label="Battlefield"></canvas><canvas id="o"></canvas></div>
+<div class="slab"><div class="row"><span>Castle health</span><span id="hp"></span></div><div class="bar"><div id="hpbar"></div></div>
+<div class="row"><span>Enemies</span><span id="prog"></span></div><div class="bar"><div id="progbar"></div></div></div>
+<h2>Upgrades</h2><p id="spec"></p><div id="shop"></div>
+<button id="reset">Main menu</button>
+<canvas id="bg"></canvas><div id="screen" hidden></div><div id="fps" hidden></div>
+</main>
+<script src="three.min.js"></script>
+<script src="game.js"></script></body></html>
