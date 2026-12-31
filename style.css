@@ -52,3 +52,23 @@ label.slab{display:block;max-width:320px;margin:10px auto}input[type=range]{widt
 textarea{width:min(100%,420px);background:#08050d;color:var(--bone);border:1px solid #a57f38}
 #fps{position:fixed;top:calc(4px + env(safe-area-inset-top,0px));left:6px;z-index:30;pointer-events:none;background:#000a;color:#7dffa0;font:700 13px monospace;padding:2px 6px}
 [hidden]{display:none!important}
+
+/* device layouts: everything fits the window; only the upgrade list may scroll */
+body.laptop,body.mobile{height:100dvh;min-height:0;overflow:hidden}
+.laptop main,.mobile main{max-width:none;width:100%;height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));margin:0;padding:8px;display:grid;gap:6px}
+.laptop main>.slab,.laptop h1,.laptop h2,.laptop #spec,.mobile main>.slab,.mobile #spec{margin:0}
+.laptop main>#stage,.mobile main>#stage{aspect-ratio:auto;max-width:none;width:100%;height:100%;min-height:0;margin:0}
+.laptop #shop,.mobile #shop{overflow-y:auto;min-height:0;grid-template-columns:1fr 1fr;align-content:start;gap:6px}
+.laptop #shop button,.mobile #shop button{grid-template-columns:24px minmax(0,1fr);column-gap:4px;padding:6px}
+.laptop #shop b,.mobile #shop b{flex-direction:column;gap:0}
+.laptop main>#reset,.mobile main>#reset{margin:0;justify-self:center}
+.laptop main{font-size:17px;grid-template-columns:minmax(0,1fr) clamp(340px,32vw,480px);grid-template-rows:auto auto auto auto minmax(0,1fr) auto;column-gap:12px}
+.laptop main>#stage{grid-area:1/1/6/2}.laptop main>.slab:not(.top){grid-area:6/1}
+.laptop h1{grid-area:1/2}.laptop .top{grid-area:2/2}.laptop h2{grid-area:3/2}.laptop #spec{grid-area:4/2}.laptop main>#shop{grid-area:5/2}.laptop main>#reset{grid-area:6/2;align-self:center}
+.mobile main{padding:5px;gap:4px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto minmax(0,31dvh) auto}
+.mobile h1,.mobile h2{display:none}
+.mobile main>.slab{padding:3px 8px}.mobile .top strong{font-size:1.2rem}.mobile .bar{height:7px;margin:1px 0 2px}.mobile #spec{font-size:.8rem;text-align:center}
+.mobile #shop button{min-height:56px;font-size:.85rem}.mobile #shop span{font-size:.72rem}.mobile #reset{min-height:40px;min-width:140px;text-align:center;display:block}
+@media (orientation:landscape){.mobile main{grid-template-columns:minmax(0,1fr) 46%;grid-template-rows:auto auto auto minmax(0,1fr) auto}
+.mobile main>#stage{grid-area:1/1/6/2}.mobile .top{grid-area:1/2}.mobile main>.slab:not(.top){grid-area:2/2}.mobile #spec{grid-area:3/2}.mobile main>#shop{grid-area:4/2}.mobile main>#reset{grid-area:5/2}}
+@media (orientation:portrait) and (max-height:640px){.mobile main{grid-template-rows:auto minmax(0,1fr) auto minmax(0,23dvh) auto}.mobile #spec{display:none}.mobile #shop button{min-height:48px}}
