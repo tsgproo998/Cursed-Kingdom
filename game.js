@@ -7,7 +7,6 @@ const UPGRADES={
  health:{name:'Castle health',cost:15,growth:1.18,val:l=>100*Math.pow(1.14,l),fmt:v=>Math.round(v)+' max'},
 // flat health per second, uneven steps
  regen:{name:'Castle regeneration',cost:40,growth:1.33,max:20,val:l=>[0,.5,1,1.24,1.8,2.4,3.1,3.65,4.5,5.4,6.2,7.5,8.6,10,11.7,13.4,15.5,17.8,20.4,23.5,27][l],fmt:v=>v.toFixed(2)+' health/s'},
- greed:{name:'Resource generation',cost:30,growth:1.3,val:l=>1+.12*l,fmt:v=>'+'+Math.round((v-1)*100)+'% gold'}
 };
 const FOES={
  ghoul:{hp:1,speed:2.7,dmg:1,size:1,weave:.12,color:'#e3dabf'},
@@ -22,18 +21,18 @@ const WORLDS=[{name:'The Forgotten Kingdom',levels:[{name:'The Fallen Gate',sky:
 waves:[{to:5,foes:['ghoul','ghoul','imp']},{to:10,foes:['ghoul','imp','mage','brute','ghoul']},{to:15,foes:['brute','imp','mage','ghoul','mage']},{to:19,foes:['brute','imp','mage','ghoul'],elite:.4},{to:20,boss:true}]}]}];
 // name, colour, description, [upgrade, effect text] x2, special attack
 const SCHOOLS={
- inferno:{name:'Inferno',color:'#ff7a2f',about:'Bolts set enemies burning.',special:'Meteor',up:[['Searing flames',l=>'burn '+(30+6*l)+'% damage/s'],['Meteor',l=>'blast ×'+(3+.6*l).toFixed(1)]]},
- storm:{name:'Storm',color:'#ffe45c',about:'Lightning chains between enemies.',special:'Thunderstrike',up:[['Chain lightning',l=>'chain '+(35+5*l)+'% damage'],['Thunderstrike',l=>'strike ×'+(2+.4*l).toFixed(1)+', stuns']]},
- frost:{name:'Frost',color:'#7fd8ff',about:'Ice bolts slow enemies.',special:'Blizzard',up:[['Deep chill',l=>Math.min(75,40+2*l)+'% slow'],['Blizzard',l=>'freezes all '+(2+.15*l).toFixed(1)+'s']]},
- necro:{name:'Necromancy',color:'#62e6a8',about:'Souls explode. Skeletons fight for you.',special:'Raise dead',up:[['Soul explosion',l=>(50+8*l)+'% damage, '+(8+l)+'% bonus soul'],['Raise dead',l=>'skeletons hit ×'+(.6+.15*l).toFixed(2)]]},
- blood:{name:'Blood Magic',color:'#ff3355',about:'Spend castle health for power. Kills heal.',special:'Blood nova',up:[['Sanguine bolts',l=>'+'+(40+8*l)+'% damage, costs health'],['Blood nova',l=>'nova ×'+(2+.5*l).toFixed(1)]]}
+ inferno:{name:'Inferno',color:'#ff7a2f',about:'Fire and explosions. Bolts burn.',special:'Meteor Shower',up:[['Searing flames',l=>'burn '+(30+6*l)+'% damage/s'],['Meteor power',l=>'meteor ×'+(1.6+.25*l).toFixed(2)]]},
+ storm:{name:'Storm',color:'#ffe45c',about:'Lightning and thunder. Bolts chain.',special:'Lightning Rain',up:[['Chain lightning',l=>'chain '+(35+5*l)+'% damage'],['Storm power',l=>'strike ×'+(2+.3*l).toFixed(1)]]},
+ shadow:{name:'Shadow',color:'#a65cff',about:'Darkness and shadow warriors. Bolts may strike twice.',special:'Shadow Army',up:[['Umbral echo',l=>(20+3*l)+'% chance of a second hit'],['Army strength',l=>'warriors hit ×'+(.35+.05*l).toFixed(2)]]},
+ blood:{name:'Blood Magic',color:'#ff3355',about:'Blood energy and curses. Kills heal.',special:'Blood Curse',up:[['Sanguine bolts',l=>'+'+(40+8*l)+'% damage, costs health'],['Blood territory',l=>'+'+Math.round(l*7)+'% territory damage']]}
 };
 const KEY='cursed-kingdom-v1',GY=290,WALL=118;
 
 // ---------- State and save ----------
-const fresh=()=>({v:4,magic:null,world:1,level:1,wave:1,gold:0,souls:0,done:{},unlocked:1,inRun:false,result:null,run:{kills:0,gold:0,souls:0},
+const fresh=()=>({v:4,cd:[0,0],terr:0,magic:null,world:1,level:1,wave:1,gold:0,souls:0,done:{},unlocked:1,inRun:false,result:null,run:{kills:0,gold:0,souls:0},
  levels:{damage:0,speed:0,crit:0,health:0,greed:0,regen:0,m1:0,m2:0}});
 let S=fresh();
+try{const r=localStorage.getItem(KEY);if(r&&!localStorage.getItem(KEY+'-backup-1.6'))localStorage.setItem(KEY+'-backup-1.6',r)}catch(e){}
 try{const raw=localStorage.getItem(KEY),d=JSON.parse(raw);if(d&&d.levels){
  S={...S,...d,levels:{...S.levels,...d.levels}};
  if((d.v||0)<4){localStorage.setItem(KEY+'-backup-v'+(d.v||2),raw);S.v=4}
@@ -48,8 +47,12 @@ function grant(r,mult=1){S.gold+=(r.gold||0)*mult;S.souls+=(r.souls||0)*mult;sav
 const AD_REWARDS={bonusGold:{gold:250},bonusSouls:{souls:3},dailyMultiplier:2};
 const Ads={available:()=>false,showRewarded:async()=>false}; // no SDK yet, so no ad buttons
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(META,JSON.stringify(M))}catch(e){}};
+// v1.7 migration: refund the removed upgrade and let retired magics choose again
+if(S.levels.greed>0){for(let l=0;l<S.levels.greed;l++)S.gold+=Math.floor(30*Math.pow(1.3,l));S.levels.greed=0}
+if(S.magic&&!SCHOOLS[S.magic])S.magic=null;
 const LV=()=>WORLDS[S.world-1].levels[S.level-1];
-const stat=k=>UPGRADES[k].val(S.levels[k]);
+const BOOST={damage:1.35,health:1.5},invading=()=>rush==='DARK INVASION';
+const stat=k=>UPGRADES[k].val(S.levels[k])*(invading()&&BOOST[k]||1);
 const price=k=>Math.floor(UPGRADES[k].cost*Math.pow(UPGRADES[k].growth,S.levels[k]));
 const soulCost=k=>UPGRADES[k].soul?1+Math.floor(S.levels[k]/3):0;
 function applyMagic(){const m=SCHOOLS[S.magic];if(!m)return;
@@ -58,6 +61,51 @@ function choose(k){if(S.magic)return false;S.magic=k;applyMagic();save();return 
 let foes=[],shots=[],fx=[],allies=[],queue=[],spawnT=0,fireT=0,specT=5,hp=100,banner,bannerT=0,clock=0,shake=0,total=1,mode='menu';
 const say=t=>{banner=t;bannerT=2.5};
 
+// ---------- v1.7: sound ----------
+let ac=null;const lastSfx={};
+addEventListener('pointerdown',()=>{try{ac=ac||new AudioContext();ac.resume()}catch(e){}});
+const SFX={shot:[[620,220,.07,'triangle',.02]],kill:[[180,55,.16,'square',.035]],boom:[[130,30,.3,'sawtooth',.07]],boss:[[90,38,.9,'sawtooth',.14],[140,55,.7,'square',.06]],inferno:[[320,40,.9,'sawtooth',.12]],storm:[[1500,60,.5,'square',.07]],shadow:[[70,230,.9,'sine',.2]],blood:[[230,50,1,'triangle',.2]],terr:[[150,520,.6,'triangle',.12]],win:[[392,392,.2,'triangle',.12,0],[523,523,.2,'triangle',.12,.18],[659,659,.6,'triangle',.12,.36]],lose:[[220,110,.5,'sawtooth',.1,0],[165,50,.9,'sawtooth',.1,.4]]};
+function sfx(n){if(!ac||M.set.snd===false)return;const now=ac.currentTime;if(now-(lastSfx[n]||0)<.09)return;lastSfx[n]=now;
+ for(const [f,to,d,type,vol,wait=0] of SFX[n]){const t=now+wait,o=ac.createOscillator(),v=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+d);v.gain.setValueAtTime(vol,t);v.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(v).connect(ac.destination);o.start(t);o.stop(t+d)}}
+// ---------- v1.7: manual abilities ----------
+const ICONS={"inferno": ["<circle cx=\"8\" cy=\"16\" r=\"5.5\"/><path d=\"M9 9 22 2l-7 9zM15 14l7-4-5 8zM6 9l6-7-2 7z\"/>", "<circle cx=\"12\" cy=\"12\" r=\"10.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-dasharray=\"4 2.5\"/><path d=\"M12 5c4 4 6 7 4 11-2 3-8 3-8-1 0-2 2-3 2-5 1 1 2 2 2 3 1-2 1-5 0-8z\"/>"], "storm": ["<path d=\"M6 11a4 4 0 0 1 1-8 5 5 0 0 1 10 1 3.5 3.5 0 0 1 0 7zM9 12l-4 6h3l-2 6 7-9h-3l2-3zM17 12l-3 5h2l-1 5 5-7h-2l2-3z\"/>", "<circle cx=\"12\" cy=\"12\" r=\"10.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-dasharray=\"4 2.5\"/><path d=\"M13 4 7 13h4l-1 7 7-10h-4z\"/>"], "shadow": ["<path d=\"M12 2c4 0 5 4 4 7l3 13H5L8 9C7 6 8 2 12 2zM4 9c2 0 3 2 2 4L4 22H0l2-9c-1-2 0-4 2-4zM20 9c2 0 3 2 2 4l2 9h-4l-2-9c-1-2 0-4 2-4z\"/>", "<circle cx=\"12\" cy=\"12\" r=\"10.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-dasharray=\"4 2.5\"/><path d=\"M14 5a7 7 0 1 0 5 10 6 6 0 0 1-5-10z\"/>"], "blood": ["<path d=\"M12 1c4 6 8 10 8 15a8 8 0 0 1-16 0c0-5 4-9 8-15zM8.5 11 7 12.5l3.500 3.500L7 19.500 8.500 21l3.500-3.500 3.500 3.500 1.500-1.500-3.500-3.500 3.500-3.500-1.500-1.500-3.500 3.500z\"/>", "<circle cx=\"12\" cy=\"12\" r=\"10.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-dasharray=\"4 2.5\"/><path d=\"M12 5c2.500 4 5 6 5 9a5 5 0 0 1-10 0c0-3 2.500-5 5-9z\"/>"]};
+const OUTER=23.5,CD=[40,50],DUR=20;
+const ABIL={inferno:['Meteor Shower','Flame Territory','#ff7a2f'],storm:['Lightning Rain','Electric Territory','#ffe45c'],shadow:['Shadow Army','Shadow Territory','#a65cff'],blood:['Blood Curse','Blood Territory','#ff3355']};
+let strikes=[],cursed=false,tick=0;
+function used(i){S.cd[i]=CD[i];S.run.abil=(S.run.abil||0)+1;M.st.abil=(M.st.abil||0)+1;sfx(i?'terr':S.magic);shake=.3;save()}
+function cast1(){
+ const m=S.magic;if(mode!=='play'||!m||S.cd[0]>0)return false;
+ if(m==='blood'){if(cursed||!(foes.length+queue.length))return false;cursed=true; // halves this wave only
+  for(const e of foes){e.hp*=.5;burst(e.x,size(e),e.z,ABIL[m][2],8)}ring(0,0,OUTER,ABIL[m][2])}
+ else if(!foes.length)return false;
+ if(m==='inferno'||m==='storm')for(let i=0;i<(m==='storm'?16:14);i++)strikes.push({t:i*.16,m});
+ if(m==='shadow')for(let i=0;i<5;i++){const a=i*1.2566;allies.push({type:'ghoul',ally:true,x:Math.cos(a)*6,z:Math.sin(a)*6,life:12,atk:0,walk:0,hit:0});ring(Math.cos(a)*6,Math.sin(a)*6,3,ABIL[m][2])}
+ used(0);return true;
+}
+function cast2(){if(mode!=='play'||!S.magic||S.cd[1]>0)return false;S.terr=DUR;tick=0;ring(0,0,OUTER,ABIL[S.magic][2]);used(1);return true}
+function abilities(dt){
+ S.cd[0]=Math.max(0,S.cd[0]-dt);S.cd[1]=Math.max(0,S.cd[1]-dt);
+ for(const s of strikes){if((s.t-=dt)>0)continue;s.done=true;const list=foes.filter(e=>e.hp>0);if(!list.length)continue;const t=rand(list),d=stat('damage'),l=S.levels.m2;
+  if(s.m==='inferno'){zap([t.x+7,28,t.z-4],[t.x,0,t.z],'#ff7a2f');ring(t.x,t.z,4.5,'#ff7a2f');burst(t.x,1,t.z,'#ffb347',14);for(const e of list)if(near(e,t,4.5))damage(e,d*(1.6+.25*l))}
+  else{zap([t.x,28,t.z],apex(t),'#ffe45c');burst(t.x,1,t.z,'#fff6b0',8);stun(t,.8);damage(t,d*(2+.3*l))}
+  sfx('boom')}
+ strikes=strikes.filter(s=>!s.done);
+ if(S.terr>0){S.terr=Math.max(0,S.terr-dt);
+  if((tick+=dt)>=.5){tick-=.5;const d=stat('damage')*(.17+(S.magic==='blood'?.012*S.levels.m2:0));
+   for(const e of [...foes])if(e.hp>0&&e.r<=OUTER){P({x:e.x,y:size(e)*3,z:e.z,text:Math.max(1,Math.round(d)),color:ABIL[S.magic][2],vy:2,life:.45});damage(e,d,false,true)}}}
+}
+// boundary of the outer territory, drawn on the 2D overlay
+function territory(u){
+ if(!ABIL[S.magic])return;const m=S.magic,c=ABIL[m][2],R2=OUTER;
+ const circle=(r,wob,freq,jag)=>{const q=[];for(let i=0;i<=96;i++){const a=i*.06545,rr=r+wob*(jag?(i%2?1:-1):1)*Math.sin(a*freq+clock*6);q.push(at(Math.cos(a)*rr,.2,Math.sin(a)*rr))}return q};
+ g.setLineDash([9*u,9*u]);line(c+'88',2*u,circle(R2,0,0));g.setLineDash([]);
+ if(!(S.terr>0))return;
+ g.globalAlpha=.07;poly(c,circle(R2,0,0));g.globalAlpha=1;
+ if(m==='inferno'){line(c,5*u,circle(R2,.4,17));for(let i=0;i<36;i++){const a=i*.1745,q=at(Math.cos(a)*R2,.8+Math.abs(Math.sin(clock*7+i)),Math.sin(a)*R2);light('#ff9a2f',q[0],q[1],11*u,.8)}}
+ if(m==='storm'){line(c,3*u,circle(R2,.8,31,true));line('#ffffff',u,circle(R2-1.2,.5,23,true))}
+ if(m==='shadow'){line('#12041f',13*u,circle(R2,.5,5));line(c,2*u,circle(R2-.9,.9,7));for(let i=0;i<24;i++){const a=i*.2618+clock*.2,q=at(Math.cos(a)*R2,(clock*2+i)%3,Math.sin(a)*R2);dot('#2a0b45',q[0],q[1],4*u)}}
+ if(m==='blood'){g.setLineDash([3*u,7*u]);line(c,7*u,circle(R2,.25,9));g.setLineDash([]);line(c,2*u,circle(R2-1.5+.4*Math.sin(clock*4),0,0))}
+}
 // ---------- Simulation: castle at (0,0), enemies held in polar coords (r, a) ----------
 const RANGE=20,SPAWN=29,RUSHES=['DEMONIC RUSH','UNDEAD SWARM','DARK INVASION','ELITE ASSAULT'];
 let bolts=[],rush=null,healed=0,healT=0,cast=0,gap=0,spare=[];
@@ -78,54 +126,42 @@ const burn=(e,d)=>{e.burn=3;e.bdps=Math.max(e.bdps,d*(.3+.06*S.levels.m1))};
 const soul=n=>{S.souls+=n;S.run.souls+=n};
 function startWave(){
  const L=LV(),w=L.waves.find(x=>S.wave<=x.to);
- foes=[];shots=[];allies=[];bolts=[];queue=[];spawnT=.6;
+ foes=[];shots=[];allies=[];bolts=[];queue=[];spawnT=.6;strikes=[];cursed=false;
+ const was=invading();if(was)hp/=BOOST.health; // same health fraction, normal maximum
  rush=!w.boss&&S.wave>2&&gap<=0&&Math.random()<.3?rand(RUSHES):null;gap=rush?1:gap-1;
- if(w.boss){queue=[{type:'boss',a:Math.random()*6.283}];say(L.boss.name+' rises')}
+ if(w.boss){queue=[{type:'boss',a:Math.random()*6.283}];say(L.boss.name+' rises');sfx('boss')}
  else{const n=Math.round(Math.min(7+S.wave,24)*(rush?1.6:1)),base=Math.random()*6.283;
   const types=rush?['imp','ghoul','brute','imp',S.wave>3?'mage':'ghoul']:w.foes;
   for(let i=0;i<n;i++){const elite=rush==='ELITE ASSAULT'?i%3===0:!!w.elite&&(i%5===2||Math.random()<w.elite/3);
-   let type=rand(types);if(!rush&&S.wave>3&&S.wave<6&&i%5===4)type='mage';
+   let type=invading()?['ghoul','imp','mage','brute'][(i+(i>>2))%4]:rand(types);if(!rush&&S.wave>3&&S.wave<6&&i%5===4)type='mage';
    // rushes attack from four sides at once; normal waves sweep the whole circle
-   queue.push({type,elite,a:rush?base+(i%4)*1.571+Math.random()*.5:base+i*2.4+Math.random()*.6})}
+   queue.push({type,elite,a:rush?base+(i%4)*1.571+Math.random()*.5:base+i*2.4+Math.random()*.6,pause:invading()&&i%4===3})}
   say(rush||'Wave '+S.wave)}
+ if(invading()){hp*=BOOST.health;say('Boosts on: +35% damage, +50% castle health')}
+ else if(was)say('Invasion over: boosts ended');
  total=queue.length;
 }
 function spawn({type,elite,a,r=SPAWN}){
  const L=LV(),f=FOES[type],boss=type==='boss',w=S.wave-1,max=L.hp*Math.pow(L.growth,w)*f.hp*(boss?L.boss.hp:1)*(elite?2.2:1);
  const e={type,elite,a,r,max,hp:max,incoming:0,dmg:3*Math.pow(L.dmg,w)*f.dmg*(elite?1.5:1),gold:L.gold*Math.pow(1.13,w)*(boss?20:f.hp)*(elite?2:1),
   hit:0,atk:0,cd:4,casts:0,walk:0,stun:0,slow:0,burn:0,bdps:0,phase:Math.random()*6};
- place(e);foes.push(e);
+ if(cursed)e.hp*=.5;place(e);foes.push(e);
 }
 function damage(e,d,crit,quiet){
  if(e.hp<=0)return;
+ const dealt=Math.min(e.hp,d);S.run.dmg=(S.run.dmg||0)+dealt;M.st.dmg=(M.st.dmg||0)+dealt;
  e.hp-=d;
  if(!quiet){e.hit=.1;P({x:e.x,y:size(e)*2.4,z:e.z,text:Math.round(d)+(crit?'!':''),crit,color:crit?'#ffc84a':'#f1e8d6',vy:2.5,life:crit?.9:.6});
   burst(e.x,size(e),e.z,crit?'#ffc84a':SCHOOLS[S.magic].color,crit?8:3)}
  if(e.hp>0)return;
- const gain=e.gold*stat('greed');S.gold+=gain;S.run.gold+=gain;S.run.kills++;M.st.kills++;M.st.gold+=gain;if(e.type==='boss')M.st.bosses++;if(e.type==='mage')M.st.ranged++;
+ const gain=e.gold;sfx('kill');S.gold+=gain;S.run.gold+=gain;S.run.kills++;M.st.kills++;M.st.gold+=gain;if(e.type==='boss')M.st.bosses++;if(e.type==='mage')M.st.ranged++;
  burst(e.x,size(e),e.z,FOES[e.type].color,e.type==='boss'?60:9);
  if(e.type==='boss'){soul(5);shake=.6}
  if(S.magic==='blood')heal(stat('health')*(.012+.001*S.levels.m1));
- if(S.magic==='necro'){if(Math.random()<.08+.01*S.levels.m1)soul(1);ring(e.x,e.z,5,'#62e6a8');
-  const boom=stat('damage')*(.5+.08*S.levels.m1);for(const o of foes)if(o!==e&&near(o,e,5))damage(o,boom)}
-}
-function special(){
- const list=inRange(),m=S.magic;if(!list.length)return false;
- const l=S.levels.m2,d=stat('damage'),c=SCHOOLS[m].color,max=stat('health');
- if(m==='blood'&&hp<=max*.3)return false;
- say(SCHOOLS[m].special);shake=.2;
- if(m==='inferno'){const t=list[0];zap([t.x+6,30,t.z],[t.x,0,t.z],c);ring(t.x,t.z,8,c);burst(t.x,1,t.z,c,40);
-  for(const e of list)if(near(e,t,8)){burn(e,d);damage(e,d*(3+.6*l))}}
- if(m==='storm'){const s=[...list].sort((a,b)=>Math.atan2(a.z,a.x)-Math.atan2(b.z,b.x)),step=Math.max(1,s.length/6);
-  for(let i=0;i<s.length;i+=step){const e=s[Math.floor(i)];zap([e.x,26,e.z],apex(e),c);stun(e,1.5);damage(e,d*(2+.4*l))}}
- if(m==='frost'){ring(0,0,RANGE,c);for(const e of list){burst(e.x,3,e.z,c,4);stun(e,2+.15*l);damage(e,d*(1+.3*l))}}
- if(m==='necro')for(let i=0;i<3+Math.floor(l/5);i++){const a=i*2.1+clock;allies.push({type:'ghoul',ally:true,x:Math.cos(a)*6,z:Math.sin(a)*6,life:10,atk:0,walk:0,hit:0});ring(Math.cos(a)*6,Math.sin(a)*6,2,c)}
- if(m==='blood'){hp-=max*.08;ring(0,0,RANGE,c);for(const e of list){burst(e.x,2,e.z,c,6);damage(e,d*(2+.5*l))}}
- return true;
-}
+ }
 function step(dt){
  clock+=dt;cast=Math.max(0,cast-dt);bannerT-=dt;shake=Math.max(0,shake-dt);
- if(queue.length&&(spawnT-=dt)<=0){spawn(queue.shift());spawnT=rush?.15:Math.max(.35,1.1-.045*S.wave)}
+ if(queue.length&&(spawnT-=dt)<=0){const q=queue.shift();spawn(q);spawnT=q.pause?1+Math.random()*2:rush?.15:Math.max(.35,1.1-.045*S.wave)}
  for(const e of [...foes]){
   e.hit-=dt;e.slow-=dt;
   if(e.burn>0){e.burn-=dt;if(Math.random()<dt*8)burst(e.x,size(e),e.z,'#ff7a2f',1);damage(e,e.bdps*dt,false,true)}
@@ -139,7 +175,7 @@ function step(dt){
    if(f.ranged){e.atk=2.2;bolts.push({x:e.x,y:size(e)*2,z:e.z,d:e.dmg})}else{e.atk=1.2;hurt(e.dmg);if(e.type==='boss')ring(0,0,9,'#ff3b5c')}}
   if(e.type==='boss'&&(e.cd-=dt)<=0){e.cd=e.hp<e.max/2?4:6;e.casts++;
    for(let i=-2;i<=2;i++)bolts.push({x:e.x+i*1.6,y:8,z:e.z+i,d:e.dmg*.2});
-   say('Shadow volley');if(e.casts%2===0){for(let i=0;i<4;i++)spawn({type:'imp',a:e.a+i*1.571+.7,r:Math.min(SPAWN,e.r+5)});say('The boss calls its brood')}}
+   say('Shadow volley');sfx('boss');if(e.casts%2===0){for(let i=0;i<4;i++)spawn({type:'imp',a:e.a+i*1.571+.7,r:Math.min(SPAWN,e.r+5)});say('The boss calls its brood')}}
  }
  for(const b of bolts){const dx=-b.x,dy=4-b.y,dz=-b.z,D=Math.hypot(dx,dy,dz),m=15*dt;
   if(D<=Math.max(m,3)){b.done=true;hurt(b.d)}else{b.x+=dx/D*m;b.y+=dy/D*m;b.z+=dz/D*m}}
@@ -148,28 +184,28 @@ function step(dt){
   let t,best=1e9;for(const e of foes){const D=Math.hypot(e.x-a.x,e.z-a.z);if(e.hp>0&&e.r<=RANGE&&D<best){best=D;t=e}}
   if(!t)continue;a.face=Math.atan2(t.x-a.x,t.z-a.z);
   if(best>size(t)+1.2){const v=7*dt;a.x+=(t.x-a.x)/best*v;a.z+=(t.z-a.z)/best*v;a.walk+=v}
-  else if(a.atk<=0){a.atk=.7;damage(t,stat('damage')*(.6+.15*S.levels.m2))}}
+  else if(a.atk<=0){a.atk=.7;damage(t,stat('damage')*(.35+.05*S.levels.m2))}}
  allies=allies.filter(a=>a.life>0);
- if((specT-=dt)<=0&&special())specT=9;
+ abilities(dt);
  if((fireT-=dt)<=0){
   const t=inRange().find(e=>e.hp>e.incoming);
   if(t){const crit=Math.random()<stat('crit'),max=stat('health');let d=stat('damage')*(crit?2.5:1);
    if(S.magic==='blood'&&hp>max*.25){hp-=max*.004;d*=1.4+.08*S.levels.m1}
-   t.incoming+=d;shots.push({x:0,y:11,z:0,t,d,crit});fireT=1/stat('speed');cast=.18}}
+   t.incoming+=d;shots.push({x:0,y:11,z:0,t,d,crit});fireT=1/stat('speed');cast=.18;sfx('shot')}}
  for(const s of shots){const t=s.t,dx=t.x-s.x,dy=size(t)-s.y,dz=t.z-s.z,D=Math.hypot(dx,dy,dz),m=48*dt;
   if(D<=m){s.done=true;t.incoming-=s.d;if(t.hp<=0)continue;
    if(S.magic==='inferno'){burn(t,s.d);ring(t.x,t.z,2,'#ff7a2f')}
-   if(S.magic==='frost')t.slow=2;
+   if(S.magic==='shadow'&&Math.random()<.2+.03*S.levels.m1){damage(t,s.d*.6);ring(t.x,t.z,2,'#a65cff')}
    if(S.magic==='storm')for(const o of foes.filter(o=>o!==t&&o.hp>0&&near(o,t,9)).slice(0,2)){zap(apex(t),apex(o),'#ffe45c');damage(o,s.d*(.35+.05*S.levels.m1))}
    damage(t,s.d,s.crit)}
   else{s.x+=dx/D*m;s.y+=dy/D*m;s.z+=dz/D*m;P({x:s.x,y:s.y,z:s.z,color:s.crit?'#ffb52e':SCHOOLS[S.magic].color,life:.16})}}
  shots=shots.filter(s=>!s.done);foes=foes.filter(e=>e.hp>0);
  for(const p of fx){p.life-=dt;p.vy-=p.g*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt}
  const cap=[100,200,320][Q];fx=fx.filter((p,i)=>p.life>0&&i>=fx.length-cap||void(spare.length<320&&spare.push(p)));
- heal(stat('regen')*dt);
+ if(hp>0)heal(stat('regen')*dt);
  if((healT+=dt)>1){healT=0;if(healed>=.4){P({x:0,y:13,z:0,text:'+'+healed.toFixed(1),color:'#7dffa0',vy:3,life:1});
   for(let i=0;i<10;i++){const a=i*.628;P({x:Math.cos(a)*5,y:1,z:Math.sin(a)*5,color:'#7dffa0',vy:5,life:.9})}}healed=0}
- if(hp<=0){M.st.falls++;S.wave=Math.floor((S.wave-1)/5)*5+1;hp=stat('health');startWave();say('The castle fell. Rallying at wave '+S.wave);save()}
+ if(hp<=0){const fell=S.wave;M.st.falls++;S.wave=Math.floor((S.wave-1)/5)*5+1;hp=stat('health');startWave();save();showDefeat(fell)}
  else if(!queue.length&&!foes.length){M.st.waves++;if(rush)M.st.rushes++;
   if(S.wave>=LV().waves.at(-1).to)finish();
   else{if(S.wave%2===0)soul(1);S.wave++;heal(stat('health')*.08);startWave();save()}}
@@ -228,6 +264,10 @@ rangeRing.rotation.x=-Math.PI/2;rangeRing.position.y=.08;scene.add(rangeRing);
 for(let i=0;i<8;i++){const a=i*.785+.39;part(scene,'cyl','#3a2c22',.25,1,.25,Math.cos(a)*3.9,3.2,Math.sin(a)*3.9);part(scene,'ico','#ffb347',.5,.7,.5,Math.cos(a)*3.9,4,Math.sin(a)*3.9,'#ff7a1a')}
 for(const r of [6,11]){const m=new T.Mesh(new T.RingGeometry(r,r+.14,64),new T.MeshBasicMaterial({color:'#8a6fd0',transparent:true,opacity:.28}));m.rotation.x=-Math.PI/2;m.position.y=.05;scene.add(m)}
 // fortress
+const rim=new T.DirectionalLight('#ff5a7a',.35);rim.position.set(20,14,-18);scene.add(rim);
+const moat=new T.Mesh(new T.RingGeometry(4.7,5.1,48),new T.MeshBasicMaterial({color:'#7a3cff',transparent:true,opacity:.55}));moat.rotation.x=-1.571;moat.position.y=.06;scene.add(moat);
+for(let i=0;i<8;i++){const a=i*.785,x=Math.sin(a)*4.35,z=Math.cos(a)*4.35;part(scene,'cone','#4a4062',1,2.6,1,x,1.3,z);part(scene,'ico','#ff5a7a',.35,.5,.35,x,2.9,z,'#c0204a')}
+for(let i=0;i<14;i++){const a=i*.449,x=Math.cos(a)*29.5,z=Math.sin(a)*29.5;part(scene,'cyl','#1b1424',.35,3.4,.35,x,1.7,z);part(scene,'cone','#1b1424',.25,1.8,.25,x+.6,3,z).rotation.z=-.9}
 const fort=new T.Group(),extras=[];scene.add(fort);
 for(let i=0;i<12;i++){const a=i*.5236,w=part(fort,'box','#6d6282',2.2,2.4,.8,Math.sin(a)*3.9,1.2,Math.cos(a)*3.9);w.rotation.y=a;
  for(const o of [-.6,.6])part(fort,'box','#8b80a2',.55,.6,.8,Math.sin(a)*3.9+Math.cos(a)*o,2.7,Math.cos(a)*3.9-Math.sin(a)*o).rotation.y=a}
@@ -247,8 +287,8 @@ const glowMat=c=>glows[c]||(glows[c]=new T.MeshBasicMaterial({color:c}));
 const barMat=['#12081c','#ff4f68'].map(c=>new T.SpriteMaterial({color:c,depthTest:false}));
 function build(type,elite,ally){
  const m=new T.Group(),body=new T.Group(),head=new T.Group(),legs=[],arms=[],wings=[];m.add(body);body.add(head);
- const em=ally?'#0f5a38':elite?'#45101c':'';
- const p=(to,geo,c,s,at,r)=>{const o=part(to,geo,c,s[0],s[1],s[2],at[0],at[1],at[2]);o.material=skinMat(ally?'#63d6a0':c,em);o.castShadow=Math.max(...s)>.5;if(r)o.rotation.set(r[0],r[1],r[2]);return o};
+ const em=ally?'#2a0d60':elite?'#45101c':'';
+ const p=(to,geo,c,s,at,r)=>{const o=part(to,geo,c,s[0],s[1],s[2],at[0],at[1],at[2]);o.material=skinMat(ally?'#3b2378':c,em);o.castShadow=Math.max(...s)>.5;if(r)o.rotation.set(r[0],r[1],r[2]);return o};
  const joint=(to,x,y,z)=>{const j=new T.Group();j.position.set(x,y,z);to.add(j);return j};
  const eyes=(c,y,z,d)=>{for(const x of [-d,d]){const e=new T.Mesh(GEO.ball,glowMat(c));e.scale.set(.17,.12,.1);e.position.set(x,y,z);head.add(e)}};
  const limb=(to,list,x,y,z,c,len,w,claws)=>{const j=joint(to,x,y,z);p(j,'ball',c,[w*1.5,w*1.5,w*1.5],[0,0,0]);p(j,'cyl',c,[w,len,w],[0,-len/2,0]);if(claws)for(const d of [-1,0,1])p(j,'cone','#e8dcc0',[.11,.38,.11],[d*w*.45,-len-.1,.1],[2.4,0,-d*.3]);list.push(j);return j};
@@ -285,6 +325,11 @@ function build(type,elite,ally){
    for(const x of [-.24,0,.24])p(head,'cone','#e0ab47',[.14,.45,.14],[x,.52,.05]);p(body,'cone',d2,[.45,1.8,.45],[0,.8,-1],[-2,0,0]);
    tip=new T.Mesh(GEO.ball,glowMat('#ff7a1f'));tip.position.set(0,1.75,.56);body.add(tip)}
  }
+ const bit=(c,s,x,y,z)=>{const o=new T.Mesh(GEO.ball,glowMat(c));o.scale.set(s,s,s);o.position.set(x,y,z);body.add(o)};
+ if(type==='imp'){eyes('#ff4a1f',.22,.29,.09);for(const d of [-1,1])p(head,'cone','#2a0c16',[.14,.55,.14],[d*.3,.12,-.16],[-1.1,0,-d*.6])}
+ if(type==='ghoul'){for(let i=0;i<3;i++)p(body,'box','#d9ceb0',[.5,.06,.06],[0,1.25+i*.17,.3]);horns('#6d6488',.42,.3,.5,.9);if(ally)eyes('#e6a8ff',.03,.29,.13)}
+ if(type==='brute'||type==='boss'){for(const d of [-1,1])p(head,'cone','#f0e6d0',[.14,.52,.14],[d*.37,-.16,.3],[.5,0,-d*.5]);for(let i=0;i<4;i++)bit(type==='boss'?'#ff6a1f':'#ff9a3c',.1,(i%2?.3:-.3),1.35+i*.2,.6)}
+ if(type==='mage')for(let i=0;i<3;i++)bit('#c77dff',.17,Math.cos(i*2.1)*.95,1.4+i*.3,Math.sin(i*2.1)*.95);
  if(elite){for(const d of [-1,0,1])p(head,'cone','#ffcc55',[.13,.45,.13],[d*.18,.55,.1]);const r=new T.Mesh(new T.RingGeometry(.9,1.08,24),glowMat('#ff3355'));r.rotation.x=-1.571;r.position.y=.07;m.add(r)}
  const bars=barMat.map((b,i)=>{const s=new T.Sprite(b);s.renderOrder=i+1;s.position.y=type==='imp'?2.2:type==='boss'?3.9:3.3;m.add(s);return s});
  scene.add(m);return {m,body,head,legs,arms,wings,tip,bars,type,key:type+elite+ally,dead:0,last:0,headY:head.position.y}
@@ -326,12 +371,14 @@ function draw(){
  const w=cv.clientWidth,h=cv.clientHeight,dt=Math.min(.05,Math.max(0,clock-seen));seen=clock;
  if(w&&h&&(w!==W||h!==H)){W=w;H=h;gl.setPixelRatio([.75,1,Math.min(1.5,window.devicePixelRatio||1)][Q]);gl.setSize(W,H,false);ov.width=W;ov.height=H;cam.aspect=W/H;cam.updateProjectionMatrix()}
  const col=SCHOOLS[S.magic]?.color||'#9d6bff',u=Math.min(W,H)/600;
- rangeRing.material.color.set(col);rangeRing.material.opacity=.45+.2*Math.sin(clock*2);orbLight.color.set(col);orbLight.intensity=1.2+cast*9;
+ rangeRing.material.color.set('#f1e2b0');rangeRing.material.opacity=.45+.2*Math.sin(clock*2);orbLight.color.set(col);orbLight.intensity=1.2+cast*9;
  orb.material.emissive.set(col);orb.scale.setScalar(1.5+cast*4);orb.position.y=11+Math.sin(clock*2)*.3;
  for(const [m,n] of extras){m.visible=S.levels.damage>=n;m.rotation.y=clock*2}
- const sh=shake>0&&!CALM?(Math.random()-.5)*.6:0;const k=M.set.zoom*Math.min(1,W/H||1);cam.position.set(sh,49/k,35/k);cam.lookAt(0,0,1);
+ const sh=shake>0&&!CALM?(Math.random()-.5)*.6:0;const k=M.set.zoom*Math.min(1,W/H||1);cam.position.set(sh,58/k,41/k+2.5);cam.lookAt(0,0,3.5);
  sync(dt);gl.render(scene,cam);
  g.clearRect(0,0,W,H);g.textAlign='center';
+ if(Q>0)for(let i=0;i<6;i++)light('#6f58a8',(i*W/5+clock*(6+i*2))%(W*1.4)-W*.2,H*(.08+.17*i),W*.17,.07);
+ territory(u);
  for(const e of foes)if(e.stun>0||e.slow>0){const p=at(e.x,size(e),e.z);light('#7fd8ff',p[0],p[1],24*u,e.stun>0?.9:.45)}
  for(const p of fx){
   g.globalAlpha=Math.min(1,p.life*3);
@@ -345,15 +392,15 @@ function draw(){
  for(const s of shots){const q=at(s.x,s.y,s.z);const t=at(s.x*.82,11+(s.y-11)*.82,s.z*.82);line(s.crit?'#ffb52e':col,3*u,[t,q]);light(s.crit?'#ffb52e':col,q[0],q[1],(s.crit?30:17)*u);dot('#ffffff',q[0],q[1],(s.crit?5:3)*u)}
  for(const b of bolts){const q=at(b.x,b.y,b.z);light('#ff4fd8',q[0],q[1],18*u);dot('#2a0626',q[0],q[1],4*u)}
  const boss=foes.find(e=>e.type==='boss');
- if(boss){box('#0a0612d0',W*.15,H-32*u,W*.7,14*u);box('#d93654',W*.15,H-32*u,W*.7*Math.max(0,boss.hp/boss.max),14*u)}
+ if(boss){const y=H*.17,f=Math.max(0,boss.hp/boss.max);box('#0a0612e0',W*.1,y,W*.8,20*u+6);box('#d93654',W*.1+2,y+2,(W*.8-4)*f,20*u+2);g.font=`700 ${Math.max(11,15*u)}px Alegreya,serif`;g.fillStyle='#fff';g.fillText(LV().boss.name+' · '+num(Math.max(0,boss.hp))+' HP',W/2,y+15*u+3)}
  g.font=`600 ${Math.max(17,30*u)}px 'Grenze Gotisch',serif`;
- if(rush){g.strokeStyle=`rgba(255,40,70,${.4+.3*Math.sin(clock*8)})`;g.lineWidth=8*u;g.strokeRect(0,0,W,H);box('#3a0612d0',0,0,W,26*u+8);g.fillStyle='#ff8c9c';g.fillText('⚠ '+rush,W/2,24*u+4)}
+ if(rush){g.strokeStyle=`rgba(255,40,70,${.4+.3*Math.sin(clock*8)})`;g.lineWidth=8*u;g.strokeRect(0,0,W,H);box('#3a0612d0',0,0,W,26*u+8);g.fillStyle='#ff8c9c';g.fillText('⚠ '+rush,W/2,24*u+4);if(invading()){box('#3a0612c0',0,26*u+8,W,18*u+4);g.fillStyle='#ffd98a';g.font=`700 ${Math.max(11,15*u)}px Alegreya,serif`;g.fillText('BOOSTED: damage +35% · health +50%',W/2,41*u+9);g.font=`600 ${Math.max(17,30*u)}px 'Grenze Gotisch',serif`}}
  if(bannerT>0&&banner!==rush){g.globalAlpha=Math.min(1,bannerT);g.fillStyle='#f3e6c4';g.strokeStyle='#12081c';g.lineWidth=4;g.strokeText(banner,W/2,H*.13);g.fillText(banner,W/2,H*.13);g.globalAlpha=1}
 }
 
 // ---------- Interface ----------
 const num=n=>n<1e4?String(Math.floor(n)):Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(n);
-const btns={},ICON={damage:'⚔',speed:'⚡',crit:'✦',health:'♜',greed:'⚱',regen:'✚',m1:'❖',m2:'✹'};
+const btns={},ICON={damage:'⚔',speed:'⚡',crit:'✦',health:'♜',regen:'✚',m1:'❖',m2:'✹'};
 for(const k in ICON){const b=document.createElement('button');b.onclick=()=>{buy(k);hud()};$('shop').appendChild(b);btns[k]=b}
 function hud(){
  const max=stat('health'),boss=foes.find(e=>e.type==='boss'),last=LV().waves.at(-1).to,m=SCHOOLS[S.magic];
@@ -365,7 +412,12 @@ function hud(){
  $('prog').textContent=S.wave===last?'Boss damaged '+Math.floor(done*100)+'%':(total-left)+' of '+total+' slain';
  $('progbar').style.width=done*100+'%';
  $('hp').textContent+=' · +'+stat('regen').toFixed(2)+'/s';
- $('spec').textContent=m?m.name+': '+m.special+(specT>0?' in '+Math.ceil(specT)+'s':' ready'):'';
+ const run=S.run;$('spec').textContent=m?`Slain ${run.kills} · Damage ${num(run.dmg||0)} · Abilities ${run.abil||0} · Gold ${num(run.gold)}`:'';
+ if(m)[0,1].forEach(i=>{const b=$('a'+(i+1)),key=S.magic+i,cd=S.cd[i],on=i===1&&S.terr>0,curse=!i&&cursed&&S.magic==='blood';
+  if(b.dataset.k!==key){b.dataset.k=key;b.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[S.magic][i]}</svg><b></b><em></em>`;b.setAttribute('aria-label',i?'Territory ability':'Attack ability')}
+  b.querySelector('b').textContent=cd>0?Math.ceil(cd):curse?'✕':'';b.querySelector('em').textContent=on?Math.ceil(S.terr):'';
+  b.style.setProperty('--p',curse&&!cd?1:cd/CD[i]);b.style.setProperty('--c',ABIL[S.magic][2]);b.classList.toggle('on',on);b.classList.toggle('ready',!cd&&!curse);b.disabled=cd>0||curse});
+ void 0;
  for(const k in btns){const u=UPGRADES[k];btns[k].hidden=!u;if(!u)continue;
   const l=S.levels[k],full=l>=(u.max??Infinity),sc=soulCost(k);
   const html=`<i>${ICON[k]}\uFE0E</i><b>${u.name}<em>${full?'Max':num(price(k))+' gold'+(sc?' + '+sc+' souls':'')}</em></b><span>Level ${l}: ${u.fmt(stat(k))}</span>`;
@@ -378,7 +430,7 @@ function screen(name,html){mode=name;previews=[];$('screen').hidden=false;$('scr
 const btn=(id,text,off)=>`<button class="act" id="${id}"${off?' disabled':''}>${text}</button>`;
 const on=(id,f)=>{$(id).onclick=f};
 function play(){mode='play';scrollTo(0,0);$('screen').hidden=true;previews=[];hud()}
-function startLevel(){S.wave=1;S.run={kills:0,gold:0,souls:0};S.inRun=true;S.result=null;scene.background.set(LV().sky[0]);gap=0;resume();save()}
+function startLevel(){S.cd=[0,0];S.terr=0;S.wave=1;S.run={kills:0,gold:0,souls:0};S.inRun=true;S.result=null;scene.background.set(LV().sky[0]);gap=0;resume();save()}
 function resume(){fx=[];cast=0;fireT=0;specT=5;hp=stat('health');startWave();play()}
 function showSelect(){
  picked=null;
@@ -393,15 +445,13 @@ function preview(k,ctx){
  box('#0c0814',0,0,220,90);light(c,35,45,40,.7);
  if(k==='inferno')poly(c,[[35,18],[50,45],[47,60],[35,70],[22,58],[22,42],[30,48]]);
  if(k==='storm')poly(c,[[40,16],[20,50],[33,50],[26,74],[52,36],[38,36],[48,16]]);
- if(k==='frost')for(let a=0;a<6;a++){const x=Math.cos(a*1.047),y=Math.sin(a*1.047);line(c,3,[[35,45],[35+x*26,45+y*26]]);line(c,2,[[35+x*14-y*7,45+y*14+x*7],[35+x*20,45+y*20],[35+x*14+y*7,45+y*14-x*7]])}
- if(k==='necro'){dot(c,35,40,19);box(c,26,50,18,16);dot('#0c0814',28,42,5);dot('#0c0814',43,42,5);box('#0c0814',31,58,2,8);box('#0c0814',38,58,2,8)}
+ if(k==='shadow'){dot(c,35,40,19);box(c,26,50,18,16);dot('#0c0814',28,42,5);dot('#0c0814',43,42,5);box('#0c0814',31,58,2,8);box('#0c0814',38,58,2,8)}
  if(k==='blood'){poly(c,[[35,16],[49,48],[21,48]]);dot(c,35,52,15)}
  for(const x of [130,160,190]){dot(k==='frost'&&hit?'#bfeaff':'#6c5b86',x,66,9);box('#6c5b86',x-6,70,12,12)}
  if(hit){const r=(t-.4)*90;
   if(k==='inferno'){light(c,160,66,r+10,1-t);line(c,4,[[200,0],[160,66]])}
   if(k==='storm'&&t<.8)line(c,3,[[150,0],[125,35],[135,40],[130,62],[148,45],[160,66],[175,40],[190,66]]);
-  if(k==='frost')for(let i=0;i<14;i++)dot('#e8faff',110+(i*37)%105,(i*23+t*120)%85,2);
-  if(k==='necro')for(const x of [105,120])light(c,x+r*.3,66,14,1);
+  if(k==='shadow')for(const x of [105,120])light(c,x+r*.3,66,14,1);
   if(k==='blood'){g.strokeStyle=c;g.lineWidth=4;g.beginPath();g.arc(60,66,r*2.6,-1.2,.3);g.stroke()}}
  else{const x=55+t*200;light(c,x,60,16);dot('#fff',x,60,3)}
  g=main;
@@ -436,16 +486,19 @@ function showMenu(){
  if(S.magic)twoTap('new','Tap again: erases gold, souls, upgrades',newGame);
 }
 function showMissions(){
- page('Missions',MISSIONS.map(([k,n,text,gold,souls],i)=>{const v=Math.min(n,Math.floor(M.st[k])),done=M.claimed[i];
-  return `<div class="slab item"><b>${text}</b><progress max="${n}" value="${v}"></progress><span>${v} / ${n} · ${gold} gold, ${souls} souls</span>${btn('m'+i,done?'Claimed':v<n?'In progress':'Claim reward',done||v<n)}</div>`}).join(''));
- MISSIONS.forEach((m,i)=>on('m'+i,()=>{claimMission(i);showMissions()}));
+ const card=([k,n,text,gold,souls],i)=>{const v=Math.min(n,Math.floor(M.st[k])),done=M.claimed[i],ready=!done&&v>=n;
+  return `<div class="slab item${ready?' ready':''}${done?' done':''}"><b>${done?'✓ ':''}${text}</b><progress max="${n}" value="${v}"></progress><span>${v} / ${n}</span><div class="chips"><i>${gold} gold</i><i>${souls} souls</i></div>${done?'':btn('m'+i,ready?'Claim reward':'In progress',!ready)}</div>`};
+ const list=d=>MISSIONS.map((m,i)=>!!M.claimed[i]===d?card(m,i):'').join('')||'<p>Nothing here yet.</p>';
+ page('Missions','<h3>Active</h3><div class="grid">'+list(false)+'</div><h3>Completed</h3><div class="grid">'+list(true)+'</div>');
+ MISSIONS.forEach((m,i)=>{if($('m'+i))on('m'+i,()=>{if(claimMission(i)){sfx('win');showMissions()}})});
 }
 const wait=()=>{const n=new Date(),s=Math.max(0,Math.floor((new Date(n.getFullYear(),n.getMonth(),n.getDate()+1)-n)/1000));return [s/3600,s/60%60,s%60].map(v=>String(Math.floor(v)).padStart(2,'0')).join(':')};
-function showDaily(){
- const s=dailyState();
- page('Daily Rewards','<div class="days">'+DAILY.map(([g,so],i)=>`<div class="slab${i+1===s.day?' now':''}">Day ${i+1}<br>${g} gold<br>${so} souls${i+1<s.day||(!s.can&&i+1===s.day)?'<br>✓':''}</div>`).join('')+'</div>'+
+function showDaily(pop){
+ const s=dailyState(),streak=today()-M.daily.last<=1?M.daily.streak:0;
+ page('Daily Rewards',`<p class="streak">Streak: day ${streak} of 7</p><div class="days">`+DAILY.map(([g,so],i)=>{const got=i+1<s.day||(!s.can&&i+1===s.day);
+  return `<div class="slab${s.can&&i+1===s.day?' now':''}${got?' got':''}${pop&&i+1===s.day?' pop':''}"><b>Day ${i+1}</b><br>${g} gold<br>${so} souls<br>${got?'✓':'◇'}</div>`}).join('')+'</div>'+
   (s.can?btn('claim','Claim day '+s.day):`<p>Next reward in <b id="count">${wait()}</b></p>`));
- if(s.can)on('claim',()=>{claimDaily();showDaily()});
+ if(s.can)on('claim',()=>{if(claimDaily()){sfx('win');showDaily(true)}});
 }
 function showUpgrades(){
  if(!S.magic)return page('Upgrades','<p>Choose your magic with Play Game first.</p>');
@@ -455,19 +508,20 @@ function showUpgrades(){
  keys.forEach(k=>on('u-'+k,()=>{buy(k);showUpgrades()}));
 }
 function showStats(){
- const s=M.st;page('Statistics','<div class="slab">'+[['Enemies defeated',s.kills],['Ranged enemies',s.ranged],['Bosses',s.bosses],['Waves completed',s.waves],['Rushes survived',s.rushes],['Gold from battle',s.gold],['Castle falls',s.falls],['Levels completed',Object.keys(S.done).length]].map(([a,b])=>`<div class="row"><span>${a}</span><span>${num(b)}</span></div>`).join('')+'</div>');
+ const s=M.st;page('Statistics','<div class="slab">'+[['Enemies defeated',s.kills],['Ranged enemies',s.ranged],['Bosses',s.bosses],['Waves completed',s.waves],['Rushes survived',s.rushes],['Gold from battle',s.gold],['Castle falls',s.falls],['Levels completed',Object.keys(S.done).length],['Total damage',s.dmg||0],['Abilities used',s.abil||0]].map(([a,b])=>`<div class="row"><span>${a}</span><span>${num(b)}</span></div>`).join('')+'</div>');
 }
 let installer=null,fps=0,battleFps=0;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e});
 function showSettings(){
  page('Settings',`<p>Layout</p>`+DEVICES.map(([k,i,n])=>btn('set-'+k,n+(M.set.device===k?' ✓':''))).join('')+`<p>Graphics</p>`+['Low','Medium','High'].map((n,i)=>btn('q'+i,n+(i===Q?' ✓':''))).join('')+
   `<label class="slab">Camera zoom <input type="range" id="zoom" min="0.85" max="1.25" step="0.05" value="${M.set.zoom}"></label>
-  <label class="slab"><input type="checkbox" id="showfps"${M.set.fps?' checked':''}> Show FPS on screen</label>
+  <label class="slab"><input type="checkbox" id="showfps"${M.set.fps?' checked':''}> Show FPS on screen</label><label class="slab"><input type="checkbox" id="snd"${M.set.snd===false?'':' checked'}> Sound effects</label>
   <p id="fpsnow">Measuring FPS…</p>`+(installer?btn('inst','Install app'):'')+
   `<p>Move your save to another website or device</p><textarea id="code" rows="3" aria-label="Save code" placeholder="Paste a save code here"></textarea>`+btn('exp','Show my save code')+btn('imp','Load pasted code'));
  DEVICES.forEach(([k])=>on('set-'+k,()=>{setDevice(k);showSettings()}));
  [0,1,2].forEach(i=>on('q'+i,()=>{Q=M.set.q=i;apply();save();showSettings()}));
  $('zoom').oninput=e=>{M.set.zoom=+e.target.value;save()};
+ $('snd').onchange=e=>{M.set.snd=e.target.checked;save()};
  $('showfps').onchange=e=>{M.set.fps=e.target.checked;save()};
  if(installer)on('inst',()=>{installer.prompt();installer=null});
  on('exp',()=>{save();$('code').value=JSON.stringify({s:S,m:M});$('code').select()});
@@ -489,14 +543,23 @@ function backdrop(){
  if(Q>0)for(const i of embers)dot(i%3?'#e0ab47':'#b98cff',(i*97+Math.sin(clock+i)*30+w)%w,h-((clock*(14+i%9*4)+i*53)%h),1.5);
  g=main;
 }
+const summary=r=>`<div class="slab"><div class="row"><span>Enemies defeated</span><span>${r.kills}</span></div><div class="row"><span>Total damage</span><span>${num(r.dmg||0)}</span></div><div class="row"><span>Abilities used</span><span>${r.abil||0}</span></div><div class="row"><span>Gold earned</span><span>${num(r.gold)}</span></div><div class="row"><span>Souls earned</span><span>${r.souls}</span></div></div>`;
+function showLevels(){
+ page('Levels',`<div class="slab item"><b>Level 1: ${LV().name}</b><span>${S.done['1-1']?'✓ Completed · 20 waves':'20 waves and a boss'}</span>${btn('lv1',S.inRun?'Continue · wave '+S.wave:S.done['1-1']?'Replay':'Start')}</div>`);
+ on('lv1',()=>!S.magic?showSelect():S.inRun?resume():startLevel());
+}
 function showComplete(){
- const r=S.result,next=WORLDS[0].levels[S.level];
- screen('complete',`<h2>Level complete</h2><p>Enemies defeated: ${r.kills}<br>Gold earned: ${num(r.gold)}<br>Souls earned: ${r.souls}<br>Completion bonus: ${r.bonus.gold} gold and ${r.bonus.souls} souls</p>
-  <p>Level ${S.level+1} is unlocked${next?'.':', and will be playable once it is built.'}</p>`+(next?btn('next','Continue to level '+(S.level+1)):'')+btn('again','Replay level '+S.level)+btn('home','Main menu'));
- if(next)on('next',()=>{S.level++;startLevel()});
- on('again',startLevel);on('home',()=>{S.result=null;showMenu()});
+ const r=S.result;sfx('win');
+ screen('complete',`<div class="crown">♛</div><h2>Congratulations!</h2><p class="streak">${LV().boss.name} has been slain</p>${summary(r)}<p>Completion bonus: ${r.bonus.gold} gold and ${r.bonus.souls} souls</p>`+
+  '<div class="confetti">'+Array.from({length:24},(_,i)=>`<i style="left:${i*41%100}%;animation-delay:${i%8*.25}s"></i>`).join('')+'</div>'+btn('lvls','Level menu')+btn('again','Replay level '+S.level));
+ on('lvls',()=>{S.result=null;save();showLevels()});on('again',startLevel);
+}
+function showDefeat(wave){
+ sfx('lose');screen('defeat',`<div class="crown lost">☠</div><h2>The castle has fallen</h2><p>Defeated on wave ${wave}. Your upgrades and gold are safe.</p>${summary(S.run)}`+btn('retry','Retry from wave '+S.wave)+btn('home','Main menu'));
+ on('retry',play);on('home',showMenu);
 }
 $('reset').onclick=showMenu;
+$('a1').onclick=()=>{cast1();hud()};$('a2').onclick=()=>{cast2();hud()};
 let lastT=0,ui=0,frames=0,since=0,slowFor=0;
 function frame(t){
  const gapped=t-lastT>1000,dt=Math.min(.05,(t-lastT)/1000||0);lastT=t;
