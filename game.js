@@ -46,7 +46,10 @@ try{const d=JSON.parse(localStorage.getItem(META));if(d)M={st:{...M.st,...d.st},
 function grant(r,mult=1){S.gold+=(r.gold||0)*mult;S.souls+=(r.souls||0)*mult;save()}
 const AD_REWARDS={bonusGold:{gold:250},bonusSouls:{souls:3},dailyMultiplier:2};
 const Ads={available:()=>false,showRewarded:async()=>false}; // no SDK yet, so no ad buttons
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(META,JSON.stringify(M))}catch(e){}};
+let savedStamp=S.stamp||0;
+const save=()=>{try{const d=JSON.parse(localStorage.getItem(KEY));
+ if(d&&d.stamp>savedStamp){if(!document.hidden)location.reload();return}
+ S.stamp=savedStamp=Math.max(Date.now(),savedStamp+1);localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(META,JSON.stringify(M))}catch(e){}};
 // v1.7 migration: refund the removed upgrade and let retired magics choose again
 if(S.levels.greed>0){for(let l=0;l<S.levels.greed;l++)S.gold+=Math.floor(30*Math.pow(1.3,l));S.levels.greed=0}
 if(S.magic&&!SCHOOLS[S.magic])S.magic=null;
@@ -205,7 +208,7 @@ function step(dt){
  if(hp>0)heal(stat('regen')*dt);
  if((healT+=dt)>1){healT=0;if(healed>=.4){P({x:0,y:13,z:0,text:'+'+healed.toFixed(1),color:'#7dffa0',vy:3,life:1});
   for(let i=0;i<10;i++){const a=i*.628;P({x:Math.cos(a)*5,y:1,z:Math.sin(a)*5,color:'#7dffa0',vy:5,life:.9})}}healed=0}
- if(hp<=0){const fell=S.wave;M.st.falls++;S.wave=Math.floor((S.wave-1)/5)*5+1;hp=stat('health');startWave();save();showDefeat(fell)}
+ if(hp<=0){const fell=S.wave;M.st.falls++;hp=stat('health');startWave();save();showDefeat(fell)}
  else if(!queue.length&&!foes.length){M.st.waves++;if(rush)M.st.rushes++;
   if(S.wave>=LV().waves.at(-1).to)finish();
   else{if(S.wave%2===0)soul(1);S.wave++;heal(stat('health')*.08);startWave();save()}}
